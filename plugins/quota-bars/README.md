@@ -61,12 +61,19 @@ directly for ollama-cloud.
 
 Top of `usage-bar.ts`:
 
-| Constant   | Default | Meaning                                            |
-| ---------- | ------- | -------------------------------------------------- |
-| `WIDTH`    | `5`     | Track cells per bar. `8` for a chunkier bar.       |
-| `ANIM_MS`  | `120`   | Animation tick. Lower is smoother and busier.      |
-| `DATA_MS`  | `30000` | Refetch interval. Both endpoints allow 10 req/min. |
-| `EASE`     | `0.35`  | Fraction of the gap closed per tick.               |
+| Constant       | Default | Meaning                                            |
+| -------------- | ------- | -------------------------------------------------- |
+| `WIDTH`        | `5`     | Track cells per bar. `8` for a chunkier bar.       |
+| `ANIM_MS`      | `120`   | Animation tick. Lower is smoother and busier.      |
+| `DATA_MS`      | `30000` | Refetch interval once data is flowing.             |
+| `RETRY_MS`     | `1500`  | First retry after a failed or empty fetch.         |
+| `RETRY_MAX_MS` | `15000` | Backoff ceiling while fetches keep failing.        |
+| `EASE`         | `0.35`  | Fraction of the gap closed per tick.               |
+
+Both endpoints allow 10 req/min, so the retry path tops out at 4/min.
+A failed fetch retries on its own with backoff, and `agent_start` / `turn_start` /
+`message_start` force an immediate retry — so a credential that hydrates late, or a
+network blip at startup, fills the bar in without waiting for the next 30 s poll.
 
 Colours match omp's own usage segment: green under 50%, yellow from 50%, red from 80%.
 The `until()` helper prints one unit (`4h`, `2d`); add minutes back there if you want

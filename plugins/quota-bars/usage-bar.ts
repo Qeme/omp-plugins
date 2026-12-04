@@ -7,6 +7,8 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 const WIDTH = 5;
 const ANIM_MS = 120; // one highlight step across the filled cells
 const DATA_MS = 30_000; // both endpoints allow 10 req/min
+const RETRY_MS = 1_500; // first retry after a failed or empty fetch
+const RETRY_MAX_MS = 15_000; // backoff ceiling while the fetch keeps failing
 const EASE = 0.35; // fraction of the remaining distance covered per animation tick
 
 interface Bar {
@@ -119,6 +121,12 @@ export default function usageBar(pi: ExtensionAPI): void {
     let bars: Bar[] = [];
     let frame = 0;
     let fetching = false;
+    // A failed or empty fetch must not wait a full DATA_MS: at session start the credential
+    // may not be hydrated yet, and a rejected key or an offline blip looks the same. Retry
+    // fast, then back off, so the bar appears on its own instead of on the next user action.
+    let retryMs = RETRY_MS;
+    let dueAt = 0;
+    let failed = true;
 
     const load = async () => {
       if (fetching) return;
@@ -126,8 +134,6 @@ export default function usageBar(pi: ExtensionAPI): void {
       const active = ctx.models.current()?.provider;
       const isOllama = active === "ollama-cloud" || active === "ollama";
       try {
-        // Fetch only the active provider: the other one's quota is not shown, so asking for it
-        // would spend a request per tick for nothing.
         if (isOllama) {
           // ponytail: one ollama.com key per machine; key the balance per account if that changes.
           const model = ctx.models.current();
@@ -148,33 +154,50 @@ export default function usageBar(pi: ExtensionAPI): void {
           // user's current limits, and they pushed the active bar off narrow terminals.
           bars = usedBars(reports ?? []).filter(b => b.provider === active);
         }
+        failed = bars.length === 0;
       } catch {
-        // Transient failure (offline, locked db): keep the last bars instead of spamming extension errors.
+        // Transient failure (offline, unhydrated credential, locked db): retry soon, keep any bars.
+        failed = true;
       } finally {
         fetching = false;
+        retryMs = failed ? Math.min(retryMs * 2, RETRY_MAX_MS) : DATA_MS;
+        dueAt = Date.now() + retryMs;
       }
     };
 
-    let lastLoad = Date.now();
     let lastProvider = ctx.models.current()?.provider;
-    ctx.setInterval(() => {
+    const tick = () => {
       const now = Date.now();
-      // A /model switch must not leave the previous provider's bars up for up to DATA_MS.
       const provider = ctx.models.current()?.provider;
+      // A /model switch must not leave the previous provider's bars up.
       if (provider !== lastProvider) {
         lastProvider = provider;
-        lastLoad = 0;
         shown.clear();
         bars = [];
+        retryMs = RETRY_MS;
+        dueAt = 0;
       }
-      if (now - lastLoad > DATA_MS) {
-        lastLoad = now;
+      if (now >= dueAt) {
+        // Claim the slot before awaiting: load() is fire-and-forget, so the next tick must not
+        // start a second request while this one is in flight.
+        dueAt = now + RETRY_MAX_MS;
         void load();
       }
       // Leave room for the model chip on the left and the token/cost facts on the right.
       const budget = Math.max(0, (process.stdout.columns ?? 200) - 90);
       ctx.ui.setStatus("usage-bar", paint(bars, shown, frame++, now, budget));
-    }, ANIM_MS);
-    void load();
+    };
+
+    // Typing is what the user notices as "it appeared when I typed": retry immediately when
+    // the session gets busy, so a recovered credential or network shows up right away.
+    const nudge = () => {
+      if (failed) dueAt = 0;
+    };
+    pi.on("agent_start", nudge);
+    pi.on("turn_start", nudge);
+    pi.on("message_start", nudge);
+
+    ctx.setInterval(tick, ANIM_MS);
+    tick();
   });
 }
