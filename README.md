@@ -8,13 +8,13 @@ runtime.
 
 ```bash
 # one-time: register the marketplace
-omp plugin marketplace add YOUR-ORG/omp-plugins
+omp plugin marketplace add Qeme/omp-plugins
 
 # install a plugin
 omp plugin install quota-bars@team-omp
 ```
 
-From the TUI the same two steps are `/marketplace add YOUR-ORG/omp-plugins` and
+From the TUI the same two steps are `/marketplace add Qeme/omp-plugins` and
 `/marketplace install quota-bars@team-omp`.
 
 Add `--scope project` to install into the current repo's `.omp/` instead of your user

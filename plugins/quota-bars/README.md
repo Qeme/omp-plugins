@@ -13,7 +13,7 @@ Anthropic, `session`/`weekly` for ollama-cloud (or `credit` on USD-allowance pla
 ## Install
 
 ```bash
-omp plugin marketplace add YOUR-ORG/omp-plugins
+omp plugin marketplace add Qeme/omp-plugins
 omp plugin install quota-bars@team-omp
 ```
 
