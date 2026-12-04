@@ -1,0 +1,19 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "team-omp",
+  "owner": {
+    "name": "Edafy"
+  },
+  "metadata": {
+    "description": "Team omp plugins",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "quota-bars",
+      "description": "Animated provider quota bars (Anthropic 5h/7d, ollama-cloud session/weekly) in the omp status line.",
+      "source": "./plugins/quota-bars",
+      "category": "development"
+    }
+  ]
+}
