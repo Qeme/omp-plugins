@@ -1,6 +1,6 @@
 {
   "name": "quota-bars",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Animated provider quota bars in the omp status line",
   "omp": {
     "extensions": ["./usage-bar.ts"]

@@ -79,6 +79,21 @@ Colours match omp's own usage segment: green under 50%, yellow from 50%, red fro
 The `until()` helper prints one unit (`4h`, `2d`); add minutes back there if you want
 `4h18m`.
 
+## Refresh and stale data
+
+The bar holds its last good numbers on screen rather than blanking:
+
+- A thrown error, a non-OK status (401 while omp rotates a token), or `reports()`
+  returning `null` all leave the previous bars untouched. Only a successful answer
+  replaces them.
+- While a refresh keeps failing, the displayed numbers are simply older than
+  `DATA_MS`; the reset countdown keeps ticking down, so a stale bar still reads plausibly.
+- A provider that answers successfully with no quota windows (no subscription, spend-only
+  account) does clear the bars, because "no quota" is the truth and not a fetch failure.
+
+omp's own usage store follows the same principle: it keeps last-good reports for 24 hours
+after the last successful fetch, so a transient failure does not erase history.
+
 ## Known limits
 
 - Uses `modelRegistry.authStorage.usage.reports()`, which is not part of the documented

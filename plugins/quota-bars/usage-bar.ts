@@ -6,7 +6,7 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 // ("no standalone quota API"), so ollama-cloud is read from /api/balance here.
 const WIDTH = 5;
 const ANIM_MS = 120; // one highlight step across the filled cells
-const DATA_MS = 30_000; // both endpoints allow 10 req/min
+const DATA_MS = 3_000; // both endpoints allow 10 req/min
 const RETRY_MS = 1_500; // first retry after a failed or empty fetch
 const RETRY_MAX_MS = 15_000; // backoff ceiling while the fetch keeps failing
 const EASE = 0.35; // fraction of the remaining distance covered per animation tick
@@ -133,18 +133,23 @@ export default function usageBar(pi: ExtensionAPI): void {
       fetching = true;
       const active = ctx.models.current()?.provider;
       const isOllama = active === "ollama-cloud" || active === "ollama";
+      // undefined means "this attempt produced no usable answer" (no key yet, non-OK status,
+      // thrown error). Only a real answer replaces the bars, so a token refresh, a 401 while
+      // omp rotates credentials, or an offline blip leaves the last good numbers on screen
+      // instead of blanking the segment. omp's own usage store keeps last-good reports too.
+      let next: Bar[] | undefined;
       try {
         if (isOllama) {
           // ponytail: one ollama.com key per machine; key the balance per account if that changes.
           const model = ctx.models.current();
           const key = model ? await modelRegistry.getApiKey(model) : undefined;
-          const res = key
-            ? await fetch("https://ollama.com/api/balance", {
-                headers: { Authorization: `Bearer ${key}` },
-                signal: AbortSignal.timeout(10_000),
-              })
-            : undefined;
-          bars = ollamaBars(res?.ok ? await res.json() : undefined);
+          if (key) {
+            const res = await fetch("https://ollama.com/api/balance", {
+              headers: { Authorization: `Bearer ${key}` },
+              signal: AbortSignal.timeout(10_000),
+            });
+            if (res.ok) next = ollamaBars(await res.json());
+          }
         } else {
           const reports = (await modelRegistry.authStorage.usage.reports({
             baseUrlResolver: (p: string) => modelRegistry.getProviderBaseUrl?.(p),
@@ -152,17 +157,18 @@ export default function usageBar(pi: ExtensionAPI): void {
           })) as UsageReport[] | null;
           // Only the quota this session is spending. Another provider's windows are not the
           // user's current limits, and they pushed the active bar off narrow terminals.
-          bars = usedBars(reports ?? []).filter(b => b.provider === active);
+          if (reports) next = usedBars(reports).filter(b => b.provider === active);
         }
-        failed = bars.length === 0;
       } catch {
-        // Transient failure (offline, unhydrated credential, locked db): retry soon, keep any bars.
-        failed = true;
-      } finally {
-        fetching = false;
-        retryMs = failed ? Math.min(retryMs * 2, RETRY_MAX_MS) : DATA_MS;
-        dueAt = Date.now() + retryMs;
+        // Transient failure: leave `next` undefined so the last good bars stay up.
       }
+      if (next !== undefined) bars = next;
+      fetching = false;
+      // A valid answer with no windows (provider reports no quota) is not a failure worth
+      // hammering: back off to the normal poll. No answer at all retries soon.
+      failed = next === undefined;
+      retryMs = failed ? Math.min(retryMs * 2, RETRY_MAX_MS) : DATA_MS;
+      dueAt = Date.now() + retryMs;
     };
 
     let lastProvider = ctx.models.current()?.provider;
